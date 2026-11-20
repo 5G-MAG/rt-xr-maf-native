@@ -1228,7 +1228,9 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
             }
             while (!quit_)
             {
-                if (swr_get_delay(swr, outputSampleRate) <= 0)
+                // the samples the resampler still holds end the pass: the first of them is at passEnd - held
+                const int64_t held = swr_get_delay(swr, outputSampleRate);
+                if (held <= 0)
                 {
                     break;
                 }
@@ -1271,7 +1273,7 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
                     {
                         h.count = written;
                     }
-                    mafFrame->timestamp = getTimestamp(std::max(0.0, passEnd - written / (double)outputSampleRate));
+                    mafFrame->timestamp = getTimestamp(std::max(0.0, passEnd - held / (double)outputSampleRate));
                     BufferInfoHeader::WriteAccessorsHeaders(mafFrame->data, headers);
                     dstSamplesWritten = dstSampleCapacity;
                 }
@@ -1285,7 +1287,7 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
                     }
                     if (dstSamplesWritten == 0)
                     {
-                        mafFrame->timestamp = getTimestamp(std::max(0.0, passEnd - written / (double)outputSampleRate));
+                        mafFrame->timestamp = getTimestamp(std::max(0.0, passEnd - held / (double)outputSampleRate));
                     }
                     dstSamplesWritten += written;
                 }
@@ -1434,8 +1436,16 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
             {
                     progress = true;
                     uint8_t* pData = mafFrame->data;
+                    // source time of the next sample out: the samples the resampler holds come out before those of avFrame
+                    double heldTime = 0.0;
+#if ENABLE_AUDIO_RESAMPLING
+                    if (swr){
+                        heldTime = swr_get_delay(swr, outputSampleRate) / (double)outputSampleRate;
+                    }
+#endif
+                    const double nextOutTime = base + (avFrameSourceTime - rangeStart_) + srcSamplesRead / (double)inputSampleRate - heldTime;
                     if (dstSamplesWritten == 0 && !useAccessorHeaders){
-                        mafFrame->timestamp = getTimestamp(std::max(0.0, base + (avFrameSourceTime - rangeStart_) + srcSamplesRead / (double)inputSampleRate));
+                        mafFrame->timestamp = getTimestamp(std::max(0.0, nextOutTime));
                     }
 
                     if (useAccessorHeaders)
@@ -1502,7 +1512,7 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
                         {
                             h.count = writtenCount;
                         }
-                        mafFrame->timestamp = getTimestamp(std::max(0.0, base + (avFrameSourceTime - rangeStart_) + srcSamplesRead / (double)inputSampleRate));
+                        mafFrame->timestamp = getTimestamp(std::max(0.0, nextOutTime));
                         BufferInfoHeader::WriteAccessorsHeaders(mafFrame->data, headers);
                         srcSamplesRead += chunk;
                         if (srcSamplesRead >= avFrame->nb_samples){

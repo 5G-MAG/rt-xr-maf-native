@@ -411,8 +411,7 @@ void playAudio(const char *name, int channels, int total, uint32_t frameBytes, b
             samples = (const float *)f->data;
             CHECK(f->length == (uint32_t)(capacity * channels) * sizeof(float));
         }
-        if (withHeader)
-            CHECK(std::fabs(getTime_s(f->timestamp) - received / (double)rate) < 1e-3);
+        CHECK(std::fabs(getTime_s(f->timestamp) - received / (double)rate) < 1e-3);
         for (int i = 0; i < count && received + i < total; i++)
             for (int c = 0; c < channels; c++)
                 if (samples[i * channels + c] != testmedia::audioSample(received + i, c))
