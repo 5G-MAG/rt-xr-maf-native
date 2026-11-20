@@ -321,6 +321,138 @@ TEST_CASE("conversion: a picture larger than the texture is reduced, its size is
     std::filesystem::remove(clip.path);
 }
 
+// Plays a WAV file of total samples per channel into an audio buffer of frames of frameBytes, with one accessor per
+// channel, interleaved float samples, and a timed accessor information header (Table 8) per accessor before the samples
+// when withHeader is set. Checks Frame.length (Table 25: the length of the frame data, including the timed accessor
+// information header), the timestamps and the samples of each frame, in order. Mono output is planar: it goes through
+// the resampler, stereo output is the decoded samples.
+void playAudio(const char *name, int channels, int total, uint32_t frameBytes, bool withHeader)
+{
+    const int rate = 8000;
+    const std::string path = (std::filesystem::temp_directory_path() / (std::string("avpipeline_test_") + name + ".wav")).string();
+    std::string err = testmedia::writeAudio(path, rate, total, channels);
+    if (!err.empty())
+        std::fprintf(stderr, "  %s\n", err.c_str());
+    CHECK(err.empty());
+    if (!err.empty())
+        return;
+
+    BufferHandler handler;
+    handler.allocate(4, frameBytes);
+    std::vector<BufferInfo> infos(channels);
+    std::vector<BufferInfoHeader> headers(channels);
+    int headersSize = 0;
+    for (int c = 0; c < channels; c++)
+    {
+        headers[c].componentType = FLOAT;
+        headers[c].type = SCALAR;
+        headersSize += headers[c].GetHeaderSize();
+    }
+    for (int c = 0; c < channels; c++)
+    {
+        BufferInfo &info = infos[c];
+        info.bufferId = 0;
+        info.handler = &handler;
+        info.componentType = FLOAT;
+        info.type = SCALAR;
+        // the layout with a header, see HasTimedAccessorHeader
+        info.offset = (uint32_t)((withHeader ? headersSize : 0) + c * (int)sizeof(float));
+        info.stride = 0;
+        info.attributeType = ATTRIB_PCM;
+    }
+
+    AlternativeLocation alt;
+    alt.mimeType = "audio/wav";
+    alt.uri = path;
+    MediaInfo media;
+    media.name = "test";
+    media.alternatives.push_back(alt);
+    AvMediaPipeline pipeline;
+    pipeline.initialize(media, infos);
+    CHECK(pipeline.state() == READY);
+    if (pipeline.state() != READY)
+        return;
+    TimeInfo time{0.0, 0.0, true, false};
+    ViewInfo view{};
+    pipeline.startFetching(time, view);
+
+    // without a header, frames are filled with samples and the last samples, that do not fill a frame, stay unread
+    const int capacity = (int)((frameBytes - (withHeader ? headersSize : 0)) / (sizeof(float) * channels));
+    const int expected = withHeader ? total : total - total % capacity;
+    int received = 0;
+    int wrong = 0;
+    bool shorter = false;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (received < expected && std::chrono::steady_clock::now() < deadline)
+    {
+        Frame *f = handler.readFrame();
+        if (!f)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            continue;
+        }
+        int count;
+        const float *samples;
+        if (withHeader)
+        {
+            BufferInfoHeader::ReadAccessorsHeaders(f->data, &headers);
+            const BufferInfoHeader &h = headers[0];
+            count = (int)h.count;
+            samples = (const float *)(f->data + headersSize);
+            // the frame data is the headers and the bufferView they describe, which holds the samples
+            CHECK(h.bufferViewByteOffset == (uint32_t)headersSize);
+            CHECK(f->length == h.bufferViewByteOffset + h.bufferViewByteLength);
+            CHECK((uint32_t)(count * channels) * sizeof(float) <= h.bufferViewByteLength);
+            shorter = shorter || f->length < frameBytes;
+        }
+        else
+        {
+            count = capacity;
+            samples = (const float *)f->data;
+            CHECK(f->length == (uint32_t)(capacity * channels) * sizeof(float));
+        }
+        if (withHeader)
+            CHECK(std::fabs(getTime_s(f->timestamp) - received / (double)rate) < 1e-3);
+        for (int i = 0; i < count && received + i < total; i++)
+            for (int c = 0; c < channels; c++)
+                if (samples[i * channels + c] != testmedia::audioSample(received + i, c))
+                    wrong++;
+        received += count;
+    }
+    pipeline.stopFetching();
+    CHECK(received == expected);
+    CHECK(wrong == 0);
+    if (withHeader && channels > 1)
+        CHECK(shorter); // decoded frames are smaller than a buffer frame: the frame data is not the allocated size
+    handler.free();
+    std::filesystem::remove(path);
+}
+
+uint32_t headersBytes(int channels)
+{
+    BufferInfoHeader header;
+    header.componentType = FLOAT;
+    header.type = SCALAR;
+    return (uint32_t)(header.GetHeaderSize() * channels);
+}
+
+TEST_CASE("audio: frames with a timed accessor information header, Frame.length counts the header and the samples")
+{
+    playAudio("audio_header_stereo", 2, 2500, headersBytes(2) + 300 * 2 * sizeof(float), true);
+}
+
+TEST_CASE("audio: resampled frames with a timed accessor information header, Frame.length counts the header and the samples")
+{
+    playAudio("audio_header_mono", 1, 2500, headersBytes(1) + 300 * sizeof(float), true);
+}
+
+TEST_CASE("audio: frames without header are filled with samples, Frame.length counts the samples")
+{
+    // the 2 bytes that do not hold a sample are not part of the frame data
+    playAudio("audio_no_header_stereo", 2, 2500, 300 * 2 * sizeof(float) + 2, false);
+    playAudio("audio_no_header_mono", 1, 2500, 300 * sizeof(float) + 2, false);
+}
+
 #if defined(__APPLE__) && defined(MAF_NATIVE_FRAMES)
 
 // The format a native picture of a requested YCbCr format is stored in on Apple platforms: CoreVideo has no 3-plane

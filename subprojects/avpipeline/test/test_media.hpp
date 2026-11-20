@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <string>
 
 extern "C"
@@ -186,6 +187,108 @@ inline std::string write(const Clip &clip, const char *encoder = "ffv1", int bit
     av_frame_free(&frame);
     av_frame_free(&encoded);
     sws_freeContext(sws);
+    avcodec_free_context(&c);
+    if (oc)
+    {
+        if (oc->pb)
+            avio_closep(&oc->pb);
+        avformat_free_context(oc);
+    }
+    return error;
+}
+
+// Value of sample i of channel c of the test signal: exactly representable as a float
+inline float audioSample(int i, int c = 0)
+{
+    return (float)(((i + 37 * c) % 200) - 100) / 128.0f;
+}
+
+// Writes a WAV file of count samples per channel of audioSample, as interleaved 32-bit float PCM. Returns an empty
+// string, or the error.
+inline std::string writeAudio(const std::string &path, int sampleRate, int count, int channels = 1)
+{
+    const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_PCM_F32LE);
+    if (!codec)
+        return "encoder not available: pcm_f32le";
+    AVFormatContext *oc = nullptr;
+    AVCodecContext *c = nullptr;
+    AVFrame *frame = nullptr;
+    AVPacket *pkt = nullptr;
+    std::string error;
+
+    auto writePackets = [&]() -> int {
+        int err;
+        while ((err = avcodec_receive_packet(c, pkt)) >= 0)
+        {
+            av_packet_rescale_ts(pkt, c->time_base, oc->streams[0]->time_base);
+            pkt->stream_index = 0;
+            if ((err = av_interleaved_write_frame(oc, pkt)) < 0)
+                return err;
+        }
+        return (err == AVERROR(EAGAIN) || err == AVERROR_EOF) ? 0 : err;
+    };
+
+    do
+    {
+        if (avformat_alloc_output_context2(&oc, nullptr, nullptr, path.c_str()) < 0 || !oc)
+        {
+            error = "no container for " + path;
+            break;
+        }
+        AVStream *st = avformat_new_stream(oc, nullptr);
+        c = avcodec_alloc_context3(codec);
+        if (!st || !c)
+        {
+            error = "out of memory";
+            break;
+        }
+        c->sample_fmt = AV_SAMPLE_FMT_FLT;
+        c->sample_rate = sampleRate;
+        av_channel_layout_default(&c->ch_layout, channels);
+        c->time_base = {1, sampleRate};
+        if (avcodec_open2(c, codec, nullptr) < 0)
+        {
+            error = "can not open the pcm_f32le encoder";
+            break;
+        }
+        avcodec_parameters_from_context(st->codecpar, c);
+        st->time_base = c->time_base;
+        if (avio_open(&oc->pb, path.c_str(), AVIO_FLAG_WRITE) < 0 || avformat_write_header(oc, nullptr) < 0)
+        {
+            error = "can not write " + path;
+            break;
+        }
+        frame = av_frame_alloc();
+        pkt = av_packet_alloc();
+        const int chunk = 1000;
+        for (int i = 0; i < count && error.empty(); i += chunk)
+        {
+            av_frame_unref(frame);
+            frame->format = AV_SAMPLE_FMT_FLT;
+            frame->sample_rate = sampleRate;
+            frame->nb_samples = std::min(chunk, count - i);
+            av_channel_layout_default(&frame->ch_layout, channels);
+            if (av_frame_get_buffer(frame, 0) < 0)
+            {
+                error = "out of memory";
+                break;
+            }
+            float *out = (float *)frame->data[0];
+            for (int j = 0; j < frame->nb_samples; j++)
+                for (int ch = 0; ch < channels; ch++)
+                    out[j * channels + ch] = audioSample(i + j, ch);
+            frame->pts = i;
+            if (avcodec_send_frame(c, frame) < 0 || writePackets() < 0)
+                error = "encoding failed";
+        }
+        if (!error.empty())
+            break;
+        if (avcodec_send_frame(c, nullptr) < 0 || writePackets() < 0 || av_write_trailer(oc) < 0)
+            error = "encoding failed";
+    } while (false);
+
+    av_packet_free(&pkt);
+    av_frame_free(&frame);
     avcodec_free_context(&c);
     if (oc)
     {

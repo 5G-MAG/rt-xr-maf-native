@@ -1197,6 +1197,16 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
         int dstSampleCapacity = (maxFrameBytes_ - accessorsHeadersLength) / ((int)bufferInfo.size()*componentSize(bufferInfo.at(0).componentType));
         int dstSamplesWritten = 0;
         int srcSamplesRead = -1;
+        // Frame.length (Table 25: the length of the frame data, including the timed accessor information header): with
+        // the header, the header and the bufferView it describes; without it, the frame is filled with samples
+        auto frameLength = [&]() -> uint32_t
+        {
+            if (useAccessorHeaders)
+            {
+                return (uint32_t)(headers->at(0).bufferViewByteOffset + headers->at(0).bufferViewByteLength);
+            }
+            return (uint32_t)(dstSampleCapacity * outputNumChannels * outputSampleSize);
+        };
         double avFrameSourceTime = 0.0;   // source time of the first sample of avFrame, in seconds
         double nextSourceTime = rangeStart_;
         double lastEndSource = rangeStart_;   // source time at the end of the last decoded frame that was output
@@ -1281,6 +1291,7 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
                 }
                 if (dstSamplesWritten == dstSampleCapacity)
                 {
+                    mafFrame->length = frameLength();
                     while (!quit_)
                     {
                         try {
@@ -1533,6 +1544,7 @@ void AudioDecoder::DecodeInto(MafBuffer *mafBuffer)
                         }
                     }
                     if(dstSamplesWritten == dstSampleCapacity){
+                        mafFrame->length = frameLength();
                         while (!quit_){
                             try {
                                 handler->writeFrame2(mafFrame);
