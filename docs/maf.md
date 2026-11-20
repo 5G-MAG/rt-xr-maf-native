@@ -12,6 +12,8 @@ If your contribution makes changes to the public API (factory, plugins, MAF api)
 
 `releaseFrame(index)` (Table 23) tells the buffer that the frame at `index` may be overwritten by the write process. A buffer can hold the frames it returns from `readFrame()` until they are released: a held frame is not overwritten, and `writeFrame()` / `writeFrame2()` throw when the frame at the write index is held. Writers check `isWritable(idx)` before writing a frame in place. Frames of the buffers allocated with `allocate(capacity, maxFrameSize)` are never held, and `releaseFrame()` has no effect on them.
 
+Buffer frame header and timed accessor information header: the MAF uses the buffer API, so the buffer frame header (clause 6.3, Table 25) is never part of the frame data. Its fields are carried by `Frame`: `timestamp`, `length` (the bytes of the frame data, including the timed accessor information header when there is one) and `width` / `height` with `extraFrameInfoFlags` 0x01. `BufferHandler::headerLength` is 0. The timed accessor information header (5.2.2.3, Table 8) is a different header: when the buffer has one, the MAF writes it at the start of the frame data, before the samples it describes.
+
 #### Native frame buffers
 
 *Implementation convention, not part of ISO/IEC 23090-14.*

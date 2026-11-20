@@ -132,6 +132,19 @@ TEST_CASE("cpu buffer: frames are not held, releaseFrame does not change what ca
     h.free();
 }
 
+TEST_CASE("buffer: no buffer frame header in the frame data, headerLength is 0 (clause 6.3)")
+{
+    BufferHandler h;
+    CHECK(h.headerLength == 0);
+    h.allocate(2, kFrameSize);
+    CHECK(h.headerLength == 0);
+    CHECK(produce(h, 1.0, 0x5A));
+    Frame *f = h.readFrame();
+    // the frame data starts with the bytes the producer wrote, not with a Table 25 header
+    CHECK(f != nullptr && f->data[0] == 0x5A && f->length == kFrameSize);
+    h.free();
+}
+
 TEST_CASE("buffer: nothing is writable before allocation and after free")
 {
     BufferHandler h;

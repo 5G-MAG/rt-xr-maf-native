@@ -144,7 +144,11 @@ public:
     void free();
     int getReadIdx();
     int getWriteIdx();
-    int headerLength;
+    // ISO/IEC 23090-14, clause 6.3: length of the buffer frame header (Table 25) at the start of every frame. The
+    // buffer API is used, so the buffer frame header is not part of the frame data (its fields are the attributes of
+    // Frame) and the MAF leaves headerLength at 0. The timed accessor information header (Table 8), when present, is
+    // part of the frame data and is not counted here.
+    int headerLength {0};
     void writeFrame(Frame* frame); // blocks
     void writeFrame2(Frame* frame); // full
     void writeFrame3(Frame* frame); // realtime
