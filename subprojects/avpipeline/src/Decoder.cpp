@@ -199,6 +199,14 @@ Decoder *CreateDecoder(AVFormatContext *fmtCtx, uint32_t streamIdx)
 
     avcodec_parameters_to_context(codecCtx, stream->codecpar);
 
+    if (codec->type == AVMediaType::AVMEDIA_TYPE_VIDEO)
+    {
+        // one decoding thread per core (FFmpeg's default is one thread): a single thread cannot decode 1080p H.264 in real
+        // time on a phone that also runs an AR session, and the picture then never catches up with the clock
+        codecCtx->thread_count = 0;
+        codecCtx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+    }
+
     if ((err = avcodec_open2(codecCtx, codec, nullptr)) < 0)
     {
         throw err;
