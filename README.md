@@ -102,17 +102,30 @@ The MAF library and the C# bindings are built by default; the avpipeline plugin 
 
 #### Compiling for Android
 
-The build steps are the same as above, with an additional cross-compilation configuration.
+The build steps are the same as above, with an additional cross-compilation configuration. The scripts in `scripts/` build
+the libraries with the avpipeline plugin and install them into the Unity package of
+[rt-xr-unity-player](https://github.com/5G-MAG/rt-xr-unity-player) (`Packages/rt.xr.maf`).
 
-1. Review the cross compilation configuration file `./crossfile/android-arm64-v8a` and modify the toolchain paths to point to local Android NDK.
-2. Set up the project for cross compilation with the `--cross-file` option.
+1. Build FFmpeg 7.1 for Android with
+   [rt-common-shared/avcodec-build](https://github.com/5G-MAG/rt-common-shared/tree/main/avcodec-build) (with libxml2, for
+   DASH) and put the result (`include/`, `lib/`, `LICENSE*`) in `subprojects/avpipeline/external/avcodec/android/arm64-v8a`.
+2. The committed cross file `./crossfile/android-arm64-v8a` points at a Windows installation of Android NDK 28.0.12674087.
+   Copy it to `./crossfile/android-arm64-v8a.local` and change the toolchain paths to your NDK; Git ignores the copy and the
+   build script uses it when it exists.
+3. Build into `build/android/arm64-v8a` and install into the Unity project (the NDK is needed again for `libc++_shared.so`):
 
 ```
-meson setup --wipe ./build/arm64-v8a --cross-file ./crossfile/android-arm64-v8a
-meson compile -C ./build/arm64-v8a
+scripts/build_android.sh
+ANDROID_NDK_HOME=/path/to/ndk scripts/install_android.sh /path/to/rt-xr-unity-player/Packages/rt.xr.maf
 ```
 
-As committed, the cross file points at a Windows installation of Android NDK 28.0.12674087.
+The same with meson directly:
+
+```
+meson setup --wipe ./build/android/arm64-v8a --cross-file ./crossfile/android-arm64-v8a.local \
+  -Davpipeline=true -Davpipeline:avcodec_dir=external/avcodec/android/arm64-v8a
+meson compile -C ./build/android/arm64-v8a
+```
 
 ### Building media pipeline plugins
 

@@ -12,3 +12,5 @@ vcpkg_installed/
 
 Dockerfile
 .dockerignore
+# local cross files with the paths of your NDK (see README)
+crossfile/*.local
