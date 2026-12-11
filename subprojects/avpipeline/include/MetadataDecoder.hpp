@@ -21,8 +21,14 @@
 //   'mett' (7.2)   glTF JSON documents and JSON patch documents (scene updates); the buffer has no accessor
 //                  (BufferInfo.attributeType ATTRIB_METADATA) and each frame holds
 //                  [flags: 1 byte, bit 0 set for a sync sample][update_mode: 1 byte, SCENE_UPDATE_MODE_UNKNOWN][sample bytes].
-//   'vcor' (7.4) and 'post' (7.5)  not published: their fields are fixed by the sample syntax in units whose byte order
-//                  ISO/IEC 14496-12 defines, and that document was not available.
+//   'vcor' (7.4)   vertex correspondence; vertex_count is dropped and each face_index, of the precision the sample
+//                  length gives, is written in the component size of the accessor, in host byte order.
+//   'post' (7.5)   pose and weights; the big-endian floats are written in host byte order.
+//   'tacc'         implementation convention, not defined by ISO/IEC 23090-14: the elements of a timed accessor, for the
+//                  accessors that the document gives no carriage for (MPEG_viewport_recommended, MPEG_lights_punctual,
+//                  MPEG_lights_texture_based). A sample holds a whole number of accessor elements, big-endian as
+//                  ISOBMFF stores numbers; each component is written in host byte order with the component size of
+//                  the accessor (BufferInfo.componentType). The sample entry is a MetadataSampleEntry with no field.
 class MetadataDecoder : public Decoder
 {
 public:
@@ -31,8 +37,12 @@ public:
         SCENE_UPDATE,   // 'mett'
         ANIMATION,      // 'glat'
         CORRESPONDENCE, // 'vcor'
-        POSE            // 'post'
+        POSE,           // 'post'
+        ACCESSOR        // 'tacc' (implementation convention, see above)
     };
+
+    // sample entry type of the timed accessor carriage convention
+    static const uint32_t ACCESSOR_TAG;
 
     static const size_t SCENE_UPDATE_PREFIX_BYTES = 2;
     static const uint8_t SCENE_UPDATE_FLAG_SYNC = 0x01;
@@ -71,5 +81,5 @@ private:
     uint32_t maxFrameBytes_ = 0;
 };
 
-// Creates the decoder of a DATA stream, or throws when the sample entry type is not one of the four above.
+// Creates the decoder of a DATA stream, or throws when the sample entry type is not one of the five above.
 Decoder *CreateMetadataDecoder(AVFormatContext *fmtCtx, uint32_t streamIdx);

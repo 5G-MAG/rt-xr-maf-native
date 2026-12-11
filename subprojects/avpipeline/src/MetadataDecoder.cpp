@@ -65,8 +65,15 @@ namespace
     }
 } // namespace
 
+const uint32_t MetadataDecoder::ACCESSOR_TAG = MKTAG('t', 'a', 'c', 'c');
+
 bool MetadataDecoder::KindFromTag(uint32_t codecTag, Kind &kind)
 {
+    if (codecTag == ACCESSOR_TAG)
+    {
+        kind = Kind::ACCESSOR;
+        return true;
+    }
     switch (codecTag)
     {
     case MKTAG('m', 'e', 't', 't'):
@@ -281,6 +288,23 @@ void MetadataDecoder::DecodeInto(MafBuffer *mafBuffer)
                     uint32_t value = 0;
                     for (size_t b = 0; b < precision; b++) value = (value << 8) | pkt->data[4 + v * precision + b];
                     for (size_t b = 0; b < outSize; b++) converted[v * outSize + b] = (uint8_t)(value >> (8 * b));
+                }
+                srcData = converted.data();
+                srcSize = converted.size();
+            }
+            else if (kind_ == Kind::ACCESSOR)
+            {
+                // 'tacc': big-endian components of the accessor's component size, written in host byte order
+                const size_t size = (size_t)componentSize(info.componentType);
+                const uint16_t probe = 1;
+                const bool littleEndianHost = *reinterpret_cast<const uint8_t *>(&probe) == 1;
+                converted.assign(pkt->data, pkt->data + srcSize);
+                if (size > 1 && littleEndianHost)
+                {
+                    for (size_t b = 0; b + size <= converted.size(); b += size)
+                    {
+                        std::reverse(converted.begin() + b, converted.begin() + b + size);
+                    }
                 }
                 srcData = converted.data();
                 srcSize = converted.size();
