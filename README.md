@@ -66,6 +66,27 @@ The repository uses the [meson build system](https://mesonbuild.com/) and is mad
 Media pipeline plugins implement the MAF API and extend the XR client application with further
 media decoding capabilities. See [Writing a new media pipeline plugin](docs/plugins.md).
 
+#### Timed metadata tracks
+
+avpipeline publishes the samples of the metadata tracks (`meta` handler) of ISO/IEC 23090-14 clause 7 into the buffers
+that the scene gives them, a buffer of attribute type `ATTRIB_METADATA`:
+
+| Sample entry | Clause | Used by |
+|---|---|---|
+| `mett` | 7.2 | `MPEG_scene_dynamic` (glTF documents and JSON patches) |
+| `vcor` | 7.4 | `MPEG_mesh_linking` (correspondence) |
+| `post` | 7.5 | `MPEG_mesh_linking` (pose and weights) |
+| `glat` | 7.6 | `MPEG_animation_timing` |
+| `tacc` | none: implementation convention | `MPEG_viewport_recommended`, `MPEG_lights_punctual`, `MPEG_lights_texture_based` |
+
+ISO/IEC 23090-14 gives no carriage for the timed accessors of the last three extensions (5.5.1.3 NOTE). `tacc` fills the
+gap:
+- The sample entry is a `MetadataSampleEntry` with no field.
+- Each sample holds a whole number of elements of the accessor, big-endian as ISOBMFF stores numbers.
+- avpipeline writes each component in host byte order, with the component size of the accessor.
+
+Other players will not read `tacc` tracks. A track with another sample entry makes the pipeline fail.
+
 ## Specification
 
 The MAF API is defined in ISO/IEC 23090-14. The README links edition 1 of the document and states
